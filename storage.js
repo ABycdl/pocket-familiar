@@ -1,4 +1,4 @@
-import {counter, newId, readRecord, validId} from './wire.js';
+import {counter, MAX_LENGTH, newId, readRecord, validId} from './wire.js';
 
 const namespace = 'pocket-familiar';
 const slots = ['save-a', 'save-b'];
@@ -7,6 +7,25 @@ const migrationKey = 'migration';
 const recordFields = ({id, revision, json, checksum}) => ({id, revision, json, checksum});
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export const nativeExport = () => typeof window.__TAURITAVERN__?.invoke?.safeInvoke === 'function';
+let exporting = false;
+export async function exportSave(json) {
+    if (!nativeExport() || exporting || typeof json !== 'string' || json.length > MAX_LENGTH) return 'failed';
+    exporting = true;
+    try {
+        const save = JSON.parse(json);
+        if (!save?.pets || !save.player || !Number.isSafeInteger(save.version)) return 'failed';
+        const {deliverBlob} = await import(new URL('/scripts/file-export.js', window.location.href).href);
+        const result = await deliverBlob(new Blob([json], {type: 'application/json'}), '口袋使魔-存档.json');
+        return result?.delivered === true ? 'saved' : 'cancelled';
+    } catch (error) {
+        console.error('Pocket Familiar file export failed', error);
+        return 'failed';
+    } finally {
+        exporting = false;
+    }
+}
 
 export async function selectHostStore(getTavern) {
     const ready = window.__TAURITAVERN__?.ready ?? window.__TAURITAVERN_MAIN_READY__;

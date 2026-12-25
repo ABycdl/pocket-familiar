@@ -3,7 +3,7 @@ const finite = (...values) => values.every(Number.isFinite);
 
 export function createWindow(frame, send, saveView) {
     let x = 20, y = 70, width = 330, height = 410, mode = 'expanded';
-    let positioned = false, settledPosition = null;
+    let positioned = false, settledPosition = null, centeredArcade = false;
     const positions = {expanded: {x, y}, collapsed: {x, y}};
     function viewport() {
         const v = window.visualViewport;
@@ -12,7 +12,8 @@ export function createWindow(frame, send, saveView) {
     }
     function layout() {
         const v = viewport();
-        const w = Math.min(v.width, width), h = Math.min(v.height, height);
+        const w = centeredArcade ? v.width : Math.min(v.width, width);
+        const h = centeredArcade ? v.height : Math.min(v.height, height);
         Object.assign(frame.style, {
             width: w + 'px', height: h + 'px',
             left: clamp(x, v.left, v.left + v.width - w) + 'px',
@@ -21,8 +22,8 @@ export function createWindow(frame, send, saveView) {
     }
     function reportViewport() {
         layout();
-        const {width, height} = viewport();
-        send({type: 'viewport', width, height});
+        const {left, top, width, height} = viewport();
+        send({type: 'viewport', width, height, arcadeAnchor: {x: x-left, y: y-top}});
     }
     function restore(view) {
         for (const name of Object.keys(positions)) {
@@ -50,19 +51,25 @@ export function createWindow(frame, send, saveView) {
                 ({x, y} = settledPosition);
                 settledPosition = null;
             }
+            const centerChanged = centeredArcade !== (data.centeredArcade === true);
+            centeredArcade = data.centeredArcade === true;
             width = data.width;
             height = data.height;
             layout();
+            if (centerChanged && centeredArcade) reportViewport();
             const path = data.regions.map(([rx, ry, rw, rh]) => `M${rx} ${ry}H${rx + rw}V${ry + rh}H${rx}Z`).join(' ');
             frame.style.clipPath = path ? `path("${path}")` : '';
         }
         if (data.type === 'drag' && finite(data.dx, data.dy)) {
-            const before = {x: parseFloat(frame.style.left), y: parseFloat(frame.style.top)};
+            const before = centeredArcade ? {x, y} : {x: parseFloat(frame.style.left), y: parseFloat(frame.style.top)};
             x = before.x + clamp(data.dx, -200, 200);
             y = before.y + clamp(data.dy, -200, 200);
             layout();
-            x = parseFloat(frame.style.left);
-            y = parseFloat(frame.style.top);
+            if (centeredArcade) reportViewport();
+            else {
+                x = parseFloat(frame.style.left);
+                y = parseFloat(frame.style.top);
+            }
             if (settledPosition) {
                 settledPosition.x += x - before.x;
                 settledPosition.y += y - before.y;

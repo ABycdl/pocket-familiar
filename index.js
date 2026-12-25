@@ -1,5 +1,5 @@
 import {isPacket, newId, packet, validId} from './wire.js';
-import {createStorage, selectHostStore} from './storage.js';
+import {createStorage, selectHostStore, nativeExport, exportSave} from './storage.js';
 import {createWindow} from './window.js';
 import {watchGenerations} from './generation.js';
 
@@ -225,14 +225,20 @@ function start(mount) {
                 lastStatus = message.status;
                 return;
             }
-            if (!validId(message.requestId) || !['load', 'save'].includes(message.type)) return;
+            if (!validId(message.requestId)) return;
+            if (message.type === 'export-save') {
+                const status = initialized && wanted && !ordinaryFrame() ? await exportSave(message.json) : 'failed';
+                channel.port1.postMessage(packet('export-result', {requestId: message.requestId, status}));
+                return;
+            }
+            if (!['load', 'save'].includes(message.type)) return;
             const replyPort = channel.port1;
             let response;
             try {
                 if (message.type === 'load') {
                     const loaded = await storage.load();
                     initialized = loaded.status !== 'corrupt';
-                    response = {type: 'loaded', ...loaded, view};
+                    response = {type: 'loaded', ...loaded, view, nativeExport: nativeExport()};
                 } else {
                     const status = initialized && !ordinaryFrame() ? await storage.commit(message) : 'unavailable';
                     response = {type: 'committed', status, id: message.record?.id};
