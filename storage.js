@@ -8,22 +8,87 @@ const recordFields = ({id, revision, json, checksum}) => ({id, revision, json, c
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-export const nativeExport = () => typeof window.__TAURITAVERN__?.invoke?.safeInvoke === 'function';
+export const iosHost = () => /iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || (navigator.maxTouchPoints > 1 && (navigator.platform === 'MacIntel' || /Macintosh/i.test(navigator.userAgent)));
+export const nativeExport = () => typeof window.__TAURITAVERN__?.invoke?.safeInvoke === 'function'
+    || (iosHost() && (typeof window.__TAURI__?.core?.invoke === 'function'
+        || !!window.__TAURITAVERN__?.api?.extension?.store));
+const saveName = '口袋使魔-存档.json';
+
+async function deliverSave(blob) {
+    const api = await import(new URL('/scripts/file-export.js', window.location.href).href);
+    if (typeof api.deliverBlob === 'function') {
+        const result = await api.deliverBlob(blob, saveName);
+        if (typeof result?.delivered === 'boolean') return result.delivered ? 'saved' : 'cancelled';
+    } else if (typeof api.downloadBlobWithRuntime === 'function' && api.isNativeMobileDownloadRuntime?.()) {
+        // TT 2.3 hands the file to the iOS share sheet and reports "completed".
+        const result = await api.downloadBlobWithRuntime(blob, saveName);
+        if (result?.mode === 'ios-native-share') return result.completed ? 'saved' : 'cancelled';
+        if (result?.savedPath || result?.uri) return 'saved';
+    }
+    throw Error('TT file export unavailable');
+}
+
+function shareSave(blob) {
+    if (typeof navigator.share !== 'function') return null;
+    const data = {files: [new File([blob], saveName, {type: blob.type})]};
+    if (navigator.canShare && !navigator.canShare(data)) return null;
+    // Ask for a fresh tap in the top-level host. A frame message may have lost user activation.
+    return new Promise(resolve => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'pf-save-dialog';
+        dialog.innerHTML = `<strong>导出宠物机存档</strong>
+            <p>点「分享文件」，在系统菜单中选择「存储到“文件”」。</p>
+            <button type="button" class="menu_button">分享文件</button>
+            <button type="button" class="menu_button">取消</button>`;
+        const [share, cancel] = dialog.querySelectorAll('button');
+        dialog.onclose = () => {
+            dialog.remove();
+            resolve(dialog.returnValue || 'cancelled');
+        };
+        cancel.onclick = () => dialog.close('cancelled');
+        share.onclick = async () => {
+            share.disabled = true;
+            try {
+                await navigator.share(data);
+                dialog.close('saved');
+            } catch (error) {
+                dialog.close(error.name === 'AbortError' ? 'cancelled' : 'failed');
+            }
+        };
+        document.body.append(dialog);
+        try { dialog.showModal(); } catch (error) { dialog.remove(); throw error; }
+    });
+}
+
 let exporting = false;
-export async function exportSave(json) {
-    if (!nativeExport() || exporting || typeof json !== 'string' || json.length > MAX_LENGTH) return 'failed';
-    exporting = true;
+export async function exportSave(json, preferShare = false) {
+    if (!nativeExport() || typeof json !== 'string' || json.length > MAX_LENGTH) return 'failed';
     try {
         const save = JSON.parse(json);
         if (!save?.pets || !save.player || !Number.isSafeInteger(save.version)) return 'failed';
-        const {deliverBlob} = await import(new URL('/scripts/file-export.js', window.location.href).href);
-        const result = await deliverBlob(new Blob([json], {type: 'application/json'}), '口袋使魔-存档.json');
-        return result?.delivered === true ? 'saved' : 'cancelled';
+        const blob = new Blob([json], {type: 'application/json'});
+        if (document.querySelector('.pf-save-dialog')) return 'failed';
+        if (preferShare && iosHost()) {
+            const share = shareSave(blob);
+            if (share) return await share;
+        }
+        if (exporting) return 'failed';
+        exporting = true;
+        try {
+            return await deliverSave(blob);
+        } catch (error) {
+            if (iosHost() && !preferShare && !document.querySelector('.pf-save-dialog')) {
+                const share = shareSave(blob);
+                if (share) return await share;
+            }
+            throw error;
+        } finally {
+            exporting = false;
+        }
     } catch (error) {
         console.error('Pocket Familiar file export failed', error);
         return 'failed';
-    } finally {
-        exporting = false;
     }
 }
 

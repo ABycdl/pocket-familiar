@@ -29,7 +29,7 @@
     text-align: start;
 }
 
-#pf-tt-controls .pf-window-toggle {
+#pf-tt-controls .pf-window-toggle, #pf-tt-controls .pf-export {
     display: inline-flex;
     width: auto;
     min-width: max-content;
@@ -38,4 +38,26 @@
     white-space: nowrap;
     word-break: normal;
     justify-content: center;
+}
+
+#pf-tt-controls .pf-export { margin-inline-start: 6px; }
+#pf-tt-controls small[role="status"] { display: block; }
+dialog.pf-save-dialog {
+    width: min(19rem, 85vw);
+    padding: 1.25rem;
+    border: 1px solid #d6bad7;
+    border-radius: 16px;
+    color: #523654;
+    background: #fff5ec;
+    text-align: center;
+}
+dialog.pf-save-dialog::backdrop { background: #291d3566; }
+dialog.pf-save-dialog .menu_button {
+    display: inline-flex;
+    justify-content: center;
+    min-width: 6em;
+    min-height: 44px;
+    margin: 4px;
+    color: #523654;
+    background: #eadbef;
 }

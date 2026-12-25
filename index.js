@@ -1,5 +1,5 @@
 import {isPacket, newId, packet, validId} from './wire.js';
-import {createStorage, selectHostStore, nativeExport, exportSave} from './storage.js';
+import {createStorage, selectHostStore, nativeExport, exportSave, iosHost} from './storage.js?v=1.0.2';
 import {createWindow} from './window.js';
 import {watchGenerations} from './generation.js';
 
@@ -264,6 +264,34 @@ function start(mount) {
     toggle.addEventListener('click', () => setVisible(frame.hidden));
     void (async () => {
         await (window.__TAURITAVERN__?.ready ?? window.__TAURITAVERN_MAIN_READY__);
+        if (iosHost() && nativeExport()) {
+            const backup = document.createElement('button');
+            backup.type = 'button';
+            backup.className = 'menu_button pf-export';
+            backup.textContent = '导出宠物机存档';
+            const feedback = document.createElement('small');
+            feedback.setAttribute('role', 'status');
+            toggle.after(backup, feedback);
+            backup.onclick = async () => {
+                backup.disabled = true;
+                feedback.textContent = '正在读取已保存的进度…';
+                try {
+                    const {records, status} = await storage.load();
+                    if (!records.length) {
+                        feedback.textContent = status === 'empty' ? '扩展中还没有宠物机存档。' : '没有可读取的存档。';
+                        return;
+                    }
+                    feedback.textContent = '请在分享菜单中选择「存储到“文件”」。';
+                    const outcome = await exportSave(records[0].json, true);
+                    feedback.textContent = outcome === 'saved' ? '已完成文件分享。'
+                        : outcome === 'cancelled' ? '已取消导出。' : '未能分享文件，请检查 TT 版本。';
+                } catch {
+                    feedback.textContent = '无法读取 TT 中的宠物机存档。';
+                } finally {
+                    backup.disabled = false;
+                }
+            };
+        }
         if (!watchGenerations(getTavern, id => {
             generationQueue.push(id);
             void drainGenerations();
